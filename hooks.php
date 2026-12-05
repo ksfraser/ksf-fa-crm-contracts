@@ -7,11 +7,13 @@ if (file_exists($autoload_path)) { require_once $autoload_path; }
 require_once __DIR__ . '/includes/common.inc';
 require_once __DIR__ . '/includes/events.inc';
 use ksfraser\RelatedTo\DTO\RelatedRecordDto;
-define('SS_ksf_FA_CRM_Contracts', 198 << 8);
+if (!defined('SS_CRM')) {
+    define('SS_CRM', 114 << 8);
+}
 if (!defined('SA_CRM_CONTRACTS_VIEW')) {
-    define('SA_CRM_CONTRACTS_VIEW', SS_ksf_FA_CRM_Contracts | 1);
-    define('SA_CRM_CONTRACTS_MANAGE', SS_ksf_FA_CRM_Contracts | 2);
-    define('SA_CRM_CONTRACTS_ADMIN', SS_ksf_FA_CRM_Contracts | 3);
+    define('SA_CRM_CONTRACTS_VIEW', SS_CRM | 45);
+    define('SA_CRM_CONTRACTS_MANAGE', SS_CRM | 46);
+    define('SA_CRM_CONTRACTS_ADMIN', SS_CRM | 47);
 }
 class hooks_ksf_FA_CRM_Contracts extends hooks {
     const RESPONDERS = array('RELATED_TO_FIELDS', 'CRM_CONTRACTS_RESOLVE', 'CRM_CONTRACTS_FIELDS', 'CRM_CONTRACTS_LIST');
@@ -20,7 +22,7 @@ class hooks_ksf_FA_CRM_Contracts extends hooks {
     function install_tabs($app) { }
     function install_options($app) { }
     function install_access() {
-        $security_sections[SS_ksf_FA_CRM_Contracts] = _("CRM Contracts");
+        $security_sections[SS_CRM] = _("CRM Management");
         $security_areas['SA_CRM_CONTRACTS_VIEW'] = array(SA_CRM_CONTRACTS_VIEW, _("View CRM contracts"));
         $security_areas['SA_CRM_CONTRACTS_MANAGE'] = array(SA_CRM_CONTRACTS_MANAGE, _("Manage CRM contracts"));
         $security_areas['SA_CRM_CONTRACTS_ADMIN'] = array(SA_CRM_CONTRACTS_ADMIN, _("Administer CRM contracts"));
@@ -39,7 +41,7 @@ class hooks_ksf_FA_CRM_Contracts extends hooks {
     }
     public function getModuleConstants(&$data, $opts = null) {
         $data['constants'] = array(
-            'SS_ksf_FA_CRM_Contracts' => SS_ksf_FA_CRM_Contracts,
+            'SS_CRM' => SS_CRM,
             'SA_CRM_CONTRACTS_VIEW' => SA_CRM_CONTRACTS_VIEW,
             'SA_CRM_CONTRACTS_MANAGE' => SA_CRM_CONTRACTS_MANAGE,
             'SA_CRM_CONTRACTS_ADMIN' => SA_CRM_CONTRACTS_ADMIN,
