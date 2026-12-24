@@ -7,6 +7,7 @@ if (file_exists($autoload_path)) { require_once $autoload_path; }
 require_once __DIR__ . '/includes/common.inc';
 require_once __DIR__ . '/includes/events.inc';
 use ksfraser\RelatedTo\DTO\RelatedRecordDto;
+use ksfraser\FrontAccounting\Common\Traits\WorkflowHooksTrait;
 if (!defined('SS_KSF_CRM')) {
     define('SS_KSF_CRM', 114 << 8);
 }
@@ -16,7 +17,8 @@ if (!defined('SA_KSF_CRM_CONTRACTS_VIEW')) {
     define('SA_KSF_CRM_CONTRACTS_ADMIN', SS_KSF_CRM | 47);
 }
 class hooks_ksf_FA_CRM_Contracts extends hooks {
-    const RESPONDERS = array('RELATED_TO_FIELDS', 'CRM_CONTRACTS_RESOLVE', 'CRM_CONTRACTS_FIELDS', 'CRM_CONTRACTS_LIST');
+    use WorkflowHooksTrait;
+    const RESPONDERS = array('RELATED_TO_FIELDS', 'CRM_CONTRACTS_RESOLVE', 'CRM_CONTRACTS_FIELDS', 'CRM_CONTRACTS_LIST', 'authorize', 'contracts_before_save', 'contracts_after_save', 'contracts_before_delete', 'contracts_after_delete');
     var $module_name = 'ksf_FA_CRM_Contracts';
     var $version = '1.0.0';
     function install_tabs($app) { }
@@ -34,6 +36,7 @@ class hooks_ksf_FA_CRM_Contracts extends hooks {
         $this->update_databases($company, array(
             '0_ksf_crm_contracts.sql' => array('ksf_crm_contracts'),
         ), false);
+        $this->registerWorkflowType('contracts', 'ksf_fa_crm_contracts');
         return true;
     }
     private function ensure_composer_dependencies() {
@@ -114,5 +117,136 @@ class hooks_ksf_FA_CRM_Contracts extends hooks {
         $service = new \Ksfraser\FrontAccounting\CRM\Contracts\Service\ContractsService();
         $data['result'] = $service->listAll();
         return null;
+    }
+    public function authorize(&$data, $opts = null) {
+        if (!isset($data['module']) || $data['module'] !== 'contracts') {
+            return null;
+        }
+        if (!isset($data['action'])) {
+            return null;
+        }
+        $userId = isset($data['user_id']) ? (int) $data['user_id'] : 0;
+        $action = (string) $data['action'];
+        $resId  = isset($data['resource_id']) ? (int) $data['resource_id'] : null;
+        if ($userId <= 0) {
+            return null;
+        }
+        $this->logRbacCheck($userId, $action, 'contracts', $resId);
+        if ($action === 'create') {
+            return $this->userHasArea('SA_KSF_CRM_CONTRACTS_MANAGE');
+        }
+        if ($resId !== null) {
+            return $this->checkRecordAccess($userId, $action, $resId);
+        }
+        if ($action === 'view' || $action === 'list') {
+            return $this->userHasArea('SA_KSF_CRM_CONTRACTS_VIEW');
+        }
+        if ($action === 'edit') {
+            return $this->userHasArea('SA_KSF_CRM_CONTRACTS_MANAGE');
+        }
+        if ($action === 'delete') {
+            return $this->userHasArea('SA_KSF_CRM_CONTRACTS_ADMIN');
+        }
+        return null;
+    }
+    private function checkRecordAccess(int $userId, string $action, int $recordId) {
+        global $db;
+        if (!$db) {
+            return null;
+        }
+        if ($action === 'delete') {
+            return $this->userHasArea('SA_KSF_CRM_CONTRACTS_ADMIN');
+        }
+        $row = db_fetch_assoc(db_query(
+            "SELECT owned_by_person_id FROM " . TB_PREF . "ksf_crm_contracts
+             WHERE id = " . (int)$recordId,
+            'Cannot read contract'
+        ));
+        if (!$row) {
+            if ($action === 'delete') {
+                return $this->userHasArea('SA_KSF_CRM_CONTRACTS_ADMIN');
+            }
+            return $this->userHasArea('SA_KSF_CRM_CONTRACTS_VIEW');
+        }
+        $ownerPersonId = $row['owned_by_person_id'] ?? null;
+        if ($ownerPersonId && $ownerPersonId === $userId) {
+            if ($action === 'view' || $action === 'edit') {
+                return $this->userHasArea('SA_KSF_CRM_CONTRACTS_VIEW') ||
+                       $this->userHasArea('SA_KSF_CRM_CONTRACTS_MANAGE');
+            }
+        }
+        if ($action === 'view') {
+            return $this->userHasArea('SA_KSF_CRM_CONTRACTS_VIEW');
+        }
+        if ($action === 'edit') {
+            return $this->userHasArea('SA_KSF_CRM_CONTRACTS_MANAGE');
+        }
+        return null;
+    }
+    private function userHasArea(string $area): bool {
+        return function_exists('can_access') && can_access($area);
+    }
+    private function logRbacCheck(int $userId, string $action, string $module, ?int $recordId) {
+        $payload = array(
+            'module'   => $this->module_name,
+            'level'    => 'info',
+            'message'  => 'RBAC check: ' . $action . ' on ' . $module . ' for user ' . $userId,
+            'context'  => array(
+                'action'      => $action,
+                'module'      => $module,
+                'record_id'   => $recordId,
+                'user_id'     => $userId,
+            ),
+            'user_id'  => $userId,
+        );
+        if (function_exists('hook_invoke_all')) {
+            hook_invoke_all('ksf_log', $payload);
+        }
+    }
+    public function contracts_before_save(&$data, $opts = null) {
+        if (!isset($data['module']) || $data['module'] !== 'contracts') {
+            return null;
+        }
+        $payload = $data;
+        $this->fireWorkflowHook('contracts', 'before_save', $payload);
+        $this->logContractsAction('contracts_before_save', $data);
+        return null;
+    }
+    public function contracts_after_save(&$data, $opts = null) {
+        if (!isset($data['module']) || $data['module'] !== 'contracts') {
+            return null;
+        }
+        $payload = $data;
+        $this->fireWorkflowHook('contracts', 'after_save', $payload);
+        $this->logContractsAction('contracts_after_save', $data);
+        return null;
+    }
+    public function contracts_before_delete(&$data, $opts = null) {
+        if (!isset($data['module']) || $data['module'] !== 'contracts') {
+            return null;
+        }
+        $this->fireWorkflowHook('contracts', 'before_delete', $data);
+        $this->logContractsAction('contracts_before_delete', $data);
+        return null;
+    }
+    public function contracts_after_delete(&$data, $opts = null) {
+        if (!isset($data['module']) || $data['module'] !== 'contracts') {
+            return null;
+        }
+        $this->fireWorkflowHook('contracts', 'after_delete', $data);
+        $this->logContractsAction('contracts_after_delete', $data);
+        return null;
+    }
+    private function logContractsAction(string $action, array $data) {
+        $payload = array(
+            'module'   => $this->module_name,
+            'level'    => 'info',
+            'message'  => 'Contracts action: ' . $action,
+            'context'  => $data,
+            'user_id'  => isset($data['user_id']) ? (int) $data['user_id'] : 0,
+        );
+        if (function_exists('hook_invoke_all')) {
+            hook_invoke_all('ksf_log', $payload);
+        }
     }
 }
