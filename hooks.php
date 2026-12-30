@@ -21,6 +21,10 @@ class hooks_ksf_FA_CRM_Contracts extends hooks {
     const RESPONDERS = array('RELATED_TO_FIELDS', 'CRM_CONTRACTS_RESOLVE', 'CRM_CONTRACTS_FIELDS', 'CRM_CONTRACTS_LIST', 'authorize', 'contracts_before_save', 'contracts_after_save', 'contracts_before_delete', 'contracts_after_delete');
     var $module_name = 'ksf_FA_CRM_Contracts';
     var $version = '1.0.0';
+    function __construct() {
+        parent::__construct();
+        $this->registerWorkflowType('contracts', 'ksf_fa_crm_contracts');
+    }
     function install_tabs($app) { }
     function install_options($app) { }
     function install_access() {
